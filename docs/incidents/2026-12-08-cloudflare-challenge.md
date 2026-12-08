@@ -70,4 +70,41 @@ none
 ## Summary for the client
 We looked into the blank "Please wait" page you saw. It comes from the security check that sits in front of the site, and it is not a problem with the site itself. Our tests from multiple browsers and devices load the site normally. We could not yet see the exact security setting that is flagging your Mac, because our access to that part of the settings is limited. We are getting that access and will switch off the overly strict check so the site opens for you and for link previews in iMessage. In the meantime, trying a different network or turning off any VPN or iCloud Private Relay on your Mac may help.
 
-DISPATCH BLOCKED: Cloudflare token lacks Zone Settings, Bot Management and Firewall/WAF read scopes (403 on all settings and ruleset reads); report at docs/incidents/2026-12-08-cloudflare-challenge.md
+---
+
+# Follow-up (2026-12-08): read-only settings check and aniview trace
+
+Nothing was changed in Cloudflare. `CF_API_KEY` not used.
+
+## Zone settings read (Step 1.3)
+| Item | Value |
+|---|---|
+| security_level | `medium` (Cloudflare default) |
+| browser_check | `on` (default) |
+| challenge_ttl | `1800` (default) |
+| Bot Fight Mode (`/bot_management`) | `fight_mode: false`; `enable_js: false`; AI bots, content bots and crawler protection all `disabled` |
+| Page Rules | still not readable: "Page Rules endpoint does not support account owned tokens" |
+| Custom WAF, rate-limit and config rulesets | **still not readable**: `request is not authorized` on `http_request_firewall_custom`, `http_ratelimit` and `http_config_settings`. The token still lacks Zone WAF / Firewall Services Read and Config Settings read. |
+
+Reading: all readable settings are defaults and none is aggressive. Bot Fight Mode is off. Security Level `medium` and Browser Integrity Check `on` can challenge unusual clients but would not normally challenge Chrome on macOS. I could not rule out a custom WAF or rate-limit rule because those rulesets are unreadable. Together with 0 challenge events and "Safari works, Chrome fails on the same Mac", this points away from a zone-wide Cloudflare setting and toward something specific to Brandon's Chrome (extension, ad/content blocker, profile, DNS or proxy/VPN setting, cached challenge cookie, or a Chrome security product). Unverified: I have not seen Brandon's Chrome or its console.
+
+Suggested next step for Brandon: in Chrome, open the site in an Incognito window with extensions disabled, and try `chrome://net-internals/#dns` / clearing site data for lefthookstrategy.com. If that works, an extension or stale cookie is the cause. If the title is "请稍候…" even in Incognito, open DevTools > Network and send us the failing request's response headers (look for `cf-mitigated`).
+
+## Where "go.aniview.com" comes from
+- **Source:** `node_modules/plyr/src/js/plugins/ads.js:144`: `const base = 'https://go.aniview.com/api/adserver6/vast/';`, inside Plyr's built-in advertisement plugin's VAST tag URL builder (publisher id `58c25bb0073ef448b1087ad6`, channel id `5a0458dc28a06145e4519d21`). Plyr is v3.8.4 (`node_modules/plyr/package.json`).
+- **Shipped in:** `dist/assets/index-DfTdr2Aw.js` (the bundle the live site serves), the same code minified. Also present in plyr's own dist files (`plyr.mjs`, `plyr.min.js`, `plyr.polyfilled.*`).
+- **Not from our code:** a search of `src/` found nothing about ads, `publisherId` or aniview. `src/components/VideoModal.jsx` configures Plyr with only `fullscreen` options and no `ads` key.
+- **Verdict:** expected, and dormant. It is a hard-coded default in Plyr's ads plugin that gets bundled whether or not ads are used. The string exists in the JS but no request to `go.aniview.com` is made unless `ads: { enabled: true, publisherId }` is configured, and it is not. (I traced the code path and config; I did not capture network traffic to confirm no request is sent.) It is not malware or a stray injection, and nothing needs removing. If an ad blocker in Chrome flags the string, that is one more candidate for a Chrome-only failure, though it would not normally block page load.
+
+## Risks and unverified
+- Custom WAF, rate-limit, config rulesets and Page Rules were not read, so a rule-based cause is not excluded.
+- Chrome-side cause is inferred from the user's observation, not reproduced.
+- No network capture to confirm that no aniview request is made.
+
+## Diffstat
+Repo mlucido/lefthook-site: this file only. No Cloudflare changes.
+
+## Numbers that moved
+none
+
+DISPATCH BLOCKED: WAF, rate-limit and config rulesets still unreadable by CF_TOKEN; report at docs/incidents/2026-12-08-cloudflare-challenge.md
